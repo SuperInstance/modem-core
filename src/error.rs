@@ -48,7 +48,7 @@ pub(crate) fn length(symbols: usize, per_symbol: usize) -> Result<usize, ModemEr
 pub(crate) fn frames(signal: &[f64], per_symbol: usize) -> Result<(), ModemError> {
     require(per_symbol > 0, "samples per symbol is zero")?;
     require(
-        signal.len() % per_symbol == 0,
+        signal.len().is_multiple_of(per_symbol),
         "signal ends inside a symbol",
     )?;
     require(signal.iter().all(|x| x.is_finite()), "sample is not finite")
