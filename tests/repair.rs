@@ -17,7 +17,11 @@ fn psk_round_trips() {
     for m in [2u32, 4, 8] {
         let syms: Vec<u32> = (0..m).collect();
         for sps in [9, 16, 100] {
-            assert_eq!(psk_demodulate(&psk_modulate(&syms, m, sps).unwrap(), m, sps).unwrap(), syms, "m {m} sps {sps}");
+            assert_eq!(
+                psk_demodulate(&psk_modulate(&syms, m, sps).unwrap(), m, sps).unwrap(),
+                syms,
+                "m {m} sps {sps}"
+            );
         }
     }
     assert!(psk_modulate(&[1], 4, 8).is_err());
@@ -38,7 +42,12 @@ fn fsk_round_trips_with_half_cycle_tones() {
 #[test]
 fn qam_has_unit_energy() {
     for m in [4u32, 16, 64, 256] {
-        let e: f64 = qam_constellation(m).unwrap().iter().map(|p| p.1 * p.1 + p.2 * p.2).sum::<f64>() / m as f64;
+        let e: f64 = qam_constellation(m)
+            .unwrap()
+            .iter()
+            .map(|p| p.1 * p.1 + p.2 * p.2)
+            .sum::<f64>()
+            / m as f64;
         assert!((e - 1.0).abs() < 1e-12, "m {m}: {e}");
     }
 }
@@ -53,7 +62,11 @@ fn noise_has_zero_mean() {
 #[test]
 fn theory_matches_scipy() {
     // scipy.special.erfc: 0.5*erfc(sqrt(10**(db/10)))
-    for (db, want) in [(0.0, 0.07864960352514258), (6.0, 0.002388290780932807), (12.0, 9.006010350628754e-09)] {
+    for (db, want) in [
+        (0.0, 0.07864960352514258),
+        (6.0, 0.002388290780932807),
+        (12.0, 9.006010350628754e-09),
+    ] {
         for got in [ber_theoretical_bpsk(db), ber_theoretical_mpsk(db, 2)] {
             assert!((got / want - 1.0).abs() < 1e-6, "{db}: {got} {want}");
         }
@@ -69,7 +82,11 @@ fn qam_demodulation_matches_nearest_point_search() {
             .chunks(2)
             .map(|p| {
                 let d = |q: &(u32, f64, f64)| (p[0] - q.1).hypot(p[1] - q.2);
-                points.iter().min_by(|a, b| d(a).total_cmp(&d(b))).unwrap().0
+                points
+                    .iter()
+                    .min_by(|a, b| d(a).total_cmp(&d(b)))
+                    .unwrap()
+                    .0
             })
             .collect();
         assert_eq!(qam_demodulate(&noise, m).unwrap(), want, "m {m}");

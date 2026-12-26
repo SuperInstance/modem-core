@@ -89,7 +89,11 @@ mod tests {
         let signal0 = fsk_modulate(&[0], 200, 2.0, 8.0).unwrap();
         let signal1 = fsk_modulate(&[1], 200, 2.0, 8.0).unwrap();
         // The two signals should be different
-        let diff: f64 = signal0.iter().zip(signal1.iter()).map(|(a, b)| (a - b) * (a - b)).sum();
+        let diff: f64 = signal0
+            .iter()
+            .zip(signal1.iter())
+            .map(|(a, b)| (a - b) * (a - b))
+            .sum();
         assert!(diff > 1.0, "FSK signals should differ for different bits");
     }
 

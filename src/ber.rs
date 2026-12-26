@@ -36,7 +36,6 @@ pub fn ser_compute(transmitted: &[u32], received: &[u32]) -> Result<f64, ModemEr
     Ok(errors as f64 / transmitted.len() as f64)
 }
 
-
 /// Theoretical BER for BPSK in AWGN: Q(sqrt(2·SNR))
 /// Approximated using the complementary error function.
 pub fn ber_theoretical_bpsk(snr_db: f64) -> f64 {
@@ -78,8 +77,15 @@ fn erfc(x: f64) -> f64 {
     let z = x.abs();
     let t = 1.0 / (1.0 + 0.5 * z);
     let poly = [
-        0.17087277, -0.82215223, 1.48851587, -1.13520398, 0.27886807, -0.18628806, 0.09678418,
-        0.37409196, 1.00002368,
+        0.17087277,
+        -0.82215223,
+        1.48851587,
+        -1.13520398,
+        0.27886807,
+        -0.18628806,
+        0.09678418,
+        0.37409196,
+        1.00002368,
     ]
     .iter()
     .fold(0.0, |acc, &c| acc * t + c);
@@ -93,7 +99,10 @@ fn erfc(x: f64) -> f64 {
 
 /// Generate a BER curve: list of (SNR_dB, BER) pairs.
 pub fn ber_curve(snr_range_db: &[f64], ber_func: &dyn Fn(f64) -> f64) -> Vec<(f64, f64)> {
-    snr_range_db.iter().map(|&snr| (snr, ber_func(snr))).collect()
+    snr_range_db
+        .iter()
+        .map(|&snr| (snr, ber_func(snr)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -132,8 +141,18 @@ mod tests {
         let ber_0db = ber_theoretical_bpsk(0.0);
         let ber_5db = ber_theoretical_bpsk(5.0);
         let ber_10db = ber_theoretical_bpsk(10.0);
-        assert!(ber_0db > ber_5db, "BER should decrease: {} > {}", ber_0db, ber_5db);
-        assert!(ber_5db > ber_10db, "BER should decrease: {} > {}", ber_5db, ber_10db);
+        assert!(
+            ber_0db > ber_5db,
+            "BER should decrease: {} > {}",
+            ber_0db,
+            ber_5db
+        );
+        assert!(
+            ber_5db > ber_10db,
+            "BER should decrease: {} > {}",
+            ber_5db,
+            ber_10db
+        );
     }
 
     #[test]

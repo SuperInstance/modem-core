@@ -1,6 +1,5 @@
 //! Quadrature Amplitude Modulation (QAM) modulation and demodulation.
 
-
 use crate::error::{length, require, ModemError, MAX_ORDER};
 
 /// Square QAM points `(symbol, re, im)` with average energy 1, in row order
@@ -26,7 +25,10 @@ pub fn qam_constellation(m: u32) -> Result<Vec<(u32, f64, f64)>, ModemError> {
 /// Map symbols to interleaved `[re, im, re, im, ...]` values.
 pub fn qam_modulate(symbols: &[u32], m: u32) -> Result<Vec<f64>, ModemError> {
     let constellation = qam_constellation(m)?;
-    require(symbols.iter().all(|&s| s < m), "symbol is not below the order")?;
+    require(
+        symbols.iter().all(|&s| s < m),
+        "symbol is not below the order",
+    )?;
     let mut signal = Vec::with_capacity(length(symbols.len(), 2)?);
     for &sym in symbols {
         let (_, re, im) = constellation[sym as usize];
@@ -109,8 +111,16 @@ mod tests {
             sum_re += re;
             sum_im += im;
         }
-        assert!(sum_re.abs() < 1e-10, "Constellation should be centered: sum_re={}", sum_re);
-        assert!(sum_im.abs() < 1e-10, "Constellation should be centered: sum_im={}", sum_im);
+        assert!(
+            sum_re.abs() < 1e-10,
+            "Constellation should be centered: sum_re={}",
+            sum_re
+        );
+        assert!(
+            sum_im.abs() < 1e-10,
+            "Constellation should be centered: sum_im={}",
+            sum_im
+        );
     }
 
     #[test]

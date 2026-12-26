@@ -100,12 +100,18 @@ mod tests {
         let bits: [u8; 8] = [1, 0, 1, 1, 0, 0, 1, 0];
         let signal = ask_modulate(&bits, 100, 1.0).unwrap();
         // Add noise
-        let noisy: Vec<f64> = signal.iter().enumerate().map(|(i, &s)| {
-            s + 0.1 * ((i as f64 * 3.7).sin() * 2.3 + (i as f64 * 1.1).cos())
-        }).collect();
+        let noisy: Vec<f64> = signal
+            .iter()
+            .enumerate()
+            .map(|(i, &s)| s + 0.1 * ((i as f64 * 3.7).sin() * 2.3 + (i as f64 * 1.1).cos()))
+            .collect();
         let demod = ask_demodulate(&noisy, 100, 0.1).unwrap();
         // Should mostly survive with low noise
-        let errors: usize = demod.iter().zip(bits.iter()).filter(|(&a, &b)| a != b).count();
+        let errors: usize = demod
+            .iter()
+            .zip(bits.iter())
+            .filter(|(&a, &b)| a != b)
+            .count();
         assert!(errors <= 2, "Too many errors: {}", errors);
     }
 }

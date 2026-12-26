@@ -38,7 +38,10 @@ pub fn psk_modulate(
 ) -> Result<Vec<f64>, ModemError> {
     let constellation = psk_constellation(m)?;
     require(samples_per_symbol >= 9, "fewer than 9 samples per symbol")?;
-    require(symbols.iter().all(|&s| s < m), "symbol is not below the order")?;
+    require(
+        symbols.iter().all(|&s| s < m),
+        "symbol is not below the order",
+    )?;
     let mut signal = Vec::with_capacity(length(symbols.len(), samples_per_symbol)?);
     for &sym in symbols {
         let point = constellation[sym as usize];
@@ -128,7 +131,11 @@ mod tests {
         let angle0 = c[0].im.atan2(c[0].re);
         let angle1 = c[1].im.atan2(c[1].re);
         let diff = (angle1 - angle0).abs();
-        assert!((diff - PI / 4.0).abs() < 1e-14, "8-PSK spacing should be 45°: {}", diff);
+        assert!(
+            (diff - PI / 4.0).abs() < 1e-14,
+            "8-PSK spacing should be 45°: {}",
+            diff
+        );
     }
 
     #[test]

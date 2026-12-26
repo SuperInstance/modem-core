@@ -4,11 +4,11 @@
 //! with constellation diagrams and BER analysis.
 
 pub mod ask;
+pub mod ber;
+mod error;
 pub mod fsk;
 pub mod psk;
 pub mod qam;
-pub mod ber;
-mod error;
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
@@ -16,11 +16,11 @@ struct Readme;
 
 pub use error::{ModemError, MAX_ORDER, MAX_SAMPLES};
 
-pub use ask::{ask_modulate, ask_demodulate};
-pub use fsk::{fsk_modulate, fsk_demodulate};
-pub use psk::{psk_demodulate, psk_modulate, ConstellationPoint};
-pub use qam::{qam_modulate, qam_demodulate};
+pub use ask::{ask_demodulate, ask_modulate};
 pub use ber::{ber_compute, ber_theoretical_bpsk, ber_theoretical_qpsk};
+pub use fsk::{fsk_demodulate, fsk_modulate};
+pub use psk::{psk_demodulate, psk_modulate, ConstellationPoint};
+pub use qam::{qam_demodulate, qam_modulate};
 
 /// Uniform, zero-mean test noise in `[-amplitude, amplitude)`.
 ///
