@@ -2,29 +2,40 @@
 
 use std::f64::consts::PI;
 
-/// Compute the empirical BER between transmitted and received bit sequences.
-pub fn ber_compute(transmitted: &[u8], received: &[u8]) -> f64 {
-    assert_eq!(transmitted.len(), received.len(), "Sequences must have equal length");
-    if transmitted.is_empty() {
-        return 0.0;
-    }
-    let errors: usize = transmitted.iter().zip(received.iter())
-        .filter(|(&a, &b)| a != b)
+use crate::error::{require, ModemError};
+
+/// Bit error rate: the fraction of positions that differ.
+/// Empty or unequal-length sequences have no error rate and are refused.
+pub fn ber_compute(transmitted: &[u8], received: &[u8]) -> Result<f64, ModemError> {
+    require(
+        transmitted.len() == received.len(),
+        "sequences differ in length",
+    )?;
+    require(!transmitted.is_empty(), "nothing was compared")?;
+    let errors = transmitted
+        .iter()
+        .zip(received)
+        .filter(|(a, b)| a != b)
         .count();
-    errors as f64 / transmitted.len() as f64
+    Ok(errors as f64 / transmitted.len() as f64)
 }
 
-/// Compute BER between two symbol sequences.
-pub fn ser_compute(transmitted: &[u32], received: &[u32]) -> f64 {
-    assert_eq!(transmitted.len(), received.len());
-    if transmitted.is_empty() {
-        return 0.0;
-    }
-    let errors: usize = transmitted.iter().zip(received.iter())
-        .filter(|(&a, &b)| a != b)
+/// Symbol error rate: the fraction of positions that differ.
+/// Empty or unequal-length sequences have no error rate and are refused.
+pub fn ser_compute(transmitted: &[u32], received: &[u32]) -> Result<f64, ModemError> {
+    require(
+        transmitted.len() == received.len(),
+        "sequences differ in length",
+    )?;
+    require(!transmitted.is_empty(), "nothing was compared")?;
+    let errors = transmitted
+        .iter()
+        .zip(received)
+        .filter(|(a, b)| a != b)
         .count();
-    errors as f64 / transmitted.len() as f64
+    Ok(errors as f64 / transmitted.len() as f64)
 }
+
 
 /// Theoretical BER for BPSK in AWGN: Q(sqrt(2·SNR))
 /// Approximated using the complementary error function.
@@ -38,34 +49,46 @@ pub fn ber_theoretical_qpsk(snr_db: f64) -> f64 {
     ber_theoretical_bpsk(snr_db)
 }
 
-/// Theoretical BER for M-PSK.
+/// Gray-coded M-PSK bit error rate against Eb/N0 in dB.
+///
+/// Exact for `m` = 2 and the usual high-SNR approximation above 4.
+/// Note that [`crate::psk_modulate`] numbers its points in natural order,
+/// so this curve is not the bit error rate of those symbol numbers.
+/// Returns NaN (not known) if `m < 2` or `snr_db` is NaN.
 pub fn ber_theoretical_mpsk(snr_db: f64, m: u32) -> f64 {
-    let snr_lin = 10.0_f64.powf(snr_db / 10.0);
-    let log2m = (m as f64).log2();
-    // Approximate formula
-    (2.0 / log2m) * q_function((2.0 * snr_lin * log2m * (PI / m as f64).sin().powi(2)).sqrt())
+    match m {
+        0 | 1 => f64::NAN,
+        2 => ber_theoretical_bpsk(snr_db),
+        _ => {
+            let snr_lin = 10.0_f64.powf(snr_db / 10.0);
+            let log2m = (m as f64).log2();
+            let arg = 2.0 * snr_lin * log2m * (PI / m as f64).sin().powi(2);
+            (2.0 / log2m) * q_function(arg.sqrt())
+        }
+    }
 }
 
-/// Q-function approximation using erfc.
 fn q_function(x: f64) -> f64 {
     0.5 * erfc(x / std::f64::consts::SQRT_2)
 }
 
-/// Complementary error function approximation.
+/// Complementary error function, relative error below 1.2e-7
+/// (Numerical Recipes, `erfcc`).
 fn erfc(x: f64) -> f64 {
-    // Abramowitz and Stegun approximation
-    let a1 = 0.254829592;
-    let a2 = -0.284496736;
-    let a3 = 1.421413741;
-    let a4 = -1.453152027;
-    let a5 = 1.061405429;
-    let p = 0.3275911;
-
-    let sign = if x < 0.0 { -1.0 } else { 1.0 };
-    let x = x.abs();
-    let t = 1.0 / (1.0 + p * x);
-    let y = 1.0 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * (-x * x).exp();
-    1.0 - sign * y
+    let z = x.abs();
+    let t = 1.0 / (1.0 + 0.5 * z);
+    let poly = [
+        0.17087277, -0.82215223, 1.48851587, -1.13520398, 0.27886807, -0.18628806, 0.09678418,
+        0.37409196, 1.00002368,
+    ]
+    .iter()
+    .fold(0.0, |acc, &c| acc * t + c);
+    let y = t * (-z * z - 1.26551223 + t * poly).exp();
+    if x >= 0.0 {
+        y
+    } else {
+        2.0 - y
+    }
 }
 
 /// Generate a BER curve: list of (SNR_dB, BER) pairs.
@@ -81,26 +104,26 @@ mod tests {
     fn test_ber_zero_errors() {
         let tx = [1, 0, 1, 1, 0];
         let rx = [1, 0, 1, 1, 0];
-        assert!((ber_compute(&tx, &rx) - 0.0).abs() < 1e-14);
+        assert!((ber_compute(&tx, &rx).unwrap() - 0.0).abs() < 1e-14);
     }
 
     #[test]
     fn test_ber_all_errors() {
         let tx = [1, 0, 1, 0];
         let rx = [0, 1, 0, 1];
-        assert!((ber_compute(&tx, &rx) - 1.0).abs() < 1e-14);
+        assert!((ber_compute(&tx, &rx).unwrap() - 1.0).abs() < 1e-14);
     }
 
     #[test]
     fn test_ber_half_errors() {
         let tx = [1, 0, 1, 0];
         let rx = [0, 0, 1, 1];
-        assert!((ber_compute(&tx, &rx) - 0.5).abs() < 1e-14);
+        assert!((ber_compute(&tx, &rx).unwrap() - 0.5).abs() < 1e-14);
     }
 
     #[test]
     fn test_ber_empty() {
-        assert!((ber_compute(&[], &[]) - 0.0).abs() < 1e-14);
+        assert!(ber_compute(&[], &[]).is_err());
     }
 
     #[test]
@@ -130,7 +153,7 @@ mod tests {
     fn test_ser_compute() {
         let tx = [0u32, 1, 2, 3];
         let rx = [0u32, 1, 2, 0];
-        let ser = ser_compute(&tx, &rx);
+        let ser = ser_compute(&tx, &rx).unwrap();
         assert!((ser - 0.25).abs() < 1e-14);
     }
 }

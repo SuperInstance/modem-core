@@ -1,53 +1,68 @@
 //! Frequency Shift Keying (FSK) modulation and demodulation.
 
-/// FSK modulate a bit sequence.
-///
-/// # Arguments
-/// * `bits` - Input bits (0 or 1)
-/// * `samples_per_symbol` - Samples per symbol period
-/// * `freq0` - Frequency for bit 0
-/// * `freq1` - Frequency for bit 1
-pub fn fsk_modulate(bits: &[u8], samples_per_symbol: usize, freq0: f64, freq1: f64) -> Vec<f64> {
-    let mut signal = Vec::with_capacity(bits.len() * samples_per_symbol);
-    let mut phase: f64 = 0.0;
+use crate::error::{frames, length, require, ModemError};
+use std::f64::consts::PI;
 
-    for &bit in bits {
-        let freq = if bit == 1 { freq1 } else { freq0 };
-        for i in 0..samples_per_symbol {
-            let _t = i as f64 / samples_per_symbol as f64;
-            let sample = phase.sin();
-            phase += 2.0_f64 * std::f64::consts::PI * freq / samples_per_symbol as f64;
-            signal.push(sample);
-        }
-    }
-
-    signal
+fn check(samples_per_symbol: usize, freq0: f64, freq1: f64) -> Result<(), ModemError> {
+    require(samples_per_symbol >= 4, "fewer than 4 samples per symbol")?;
+    let nyquist = samples_per_symbol as f64 / 2.0;
+    let ok = |f: f64| f > 0.01 && f < nyquist - 0.01;
+    require(
+        ok(freq0) && ok(freq1),
+        "tone is not between 0 and the Nyquist frequency",
+    )?;
+    require((freq0 - freq1).abs() >= 0.1, "tones are too close")
 }
 
-/// FSK demodulate using frequency discrimination.
-///
-/// Compares energy at each frequency to determine the transmitted bit.
-pub fn fsk_demodulate(signal: &[f64], samples_per_symbol: usize, freq0: f64, freq1: f64) -> Vec<u8> {
-    let n_symbols = signal.len() / samples_per_symbol;
-    let mut bits = Vec::with_capacity(n_symbols);
-
-    for sym in 0..n_symbols {
-        let start = sym * samples_per_symbol;
-        let end = start + samples_per_symbol;
-
-        // Correlate with each frequency
-        let mut corr0 = 0.0;
-        let mut corr1 = 0.0;
-        for (idx, &sig_val) in signal.iter().enumerate().take(end).skip(start) {
-            let t = (idx - start) as f64 / samples_per_symbol as f64;
-            corr0 += sig_val * (2.0 * std::f64::consts::PI * freq0 * t).sin();
-            corr1 += sig_val * (2.0 * std::f64::consts::PI * freq1 * t).sin();
+/// Continuous-phase FSK. `freq0` and `freq1` are in cycles per symbol.
+pub fn fsk_modulate(
+    bits: &[u8],
+    samples_per_symbol: usize,
+    freq0: f64,
+    freq1: f64,
+) -> Result<Vec<f64>, ModemError> {
+    check(samples_per_symbol, freq0, freq1)?;
+    require(bits.iter().all(|&b| b <= 1), "bit is not 0 or 1")?;
+    let mut signal = Vec::with_capacity(length(bits.len(), samples_per_symbol)?);
+    let mut phase: f64 = 0.0;
+    for &bit in bits {
+        let freq = if bit == 1 { freq1 } else { freq0 };
+        for _ in 0..samples_per_symbol {
+            signal.push(phase.sin());
+            phase = (phase + 2.0 * PI * freq / samples_per_symbol as f64).rem_euclid(2.0 * PI);
         }
-
-        bits.push(if corr1.abs() > corr0.abs() { 1 } else { 0 });
     }
+    Ok(signal)
+}
 
-    bits
+/// Energy of the least-squares fit of a tone, of any phase, to `symbol`.
+fn tone_energy(symbol: &[f64], freq: f64) -> f64 {
+    let (mut cc, mut ss, mut cs, mut xc, mut xs) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for (i, &x) in symbol.iter().enumerate() {
+        let (s, c) = (2.0 * PI * freq * i as f64 / symbol.len() as f64).sin_cos();
+        cc += c * c;
+        ss += s * s;
+        cs += c * s;
+        xc += x * c;
+        xs += x * s;
+    }
+    (xc * xc * ss - 2.0 * xc * xs * cs + xs * xs * cc) / (cc * ss - cs * cs)
+}
+
+/// Non-coherent FSK detection: each symbol goes to the tone that fits it better,
+/// whatever phase the tone starts at.
+pub fn fsk_demodulate(
+    signal: &[f64],
+    samples_per_symbol: usize,
+    freq0: f64,
+    freq1: f64,
+) -> Result<Vec<u8>, ModemError> {
+    check(samples_per_symbol, freq0, freq1)?;
+    frames(signal, samples_per_symbol)?;
+    Ok(signal
+        .chunks(samples_per_symbol)
+        .map(|s| u8::from(tone_energy(s, freq1) > tone_energy(s, freq0)))
+        .collect())
 }
 
 #[cfg(test)]
@@ -57,22 +72,22 @@ mod tests {
     #[test]
     fn test_fsk_modulate_length() {
         let bits = [1, 0, 1];
-        let signal = fsk_modulate(&bits, 100, 2.0, 6.0);
+        let signal = fsk_modulate(&bits, 100, 2.0, 6.0).unwrap();
         assert_eq!(signal.len(), 300);
     }
 
     #[test]
     fn test_fsk_roundtrip() {
         let bits = [1, 0, 1, 0, 1, 1, 0, 0];
-        let signal = fsk_modulate(&bits, 100, 2.0, 6.0);
-        let demod = fsk_demodulate(&signal, 100, 2.0, 6.0);
+        let signal = fsk_modulate(&bits, 100, 2.0, 6.0).unwrap();
+        let demod = fsk_demodulate(&signal, 100, 2.0, 6.0).unwrap();
         assert_eq!(demod, bits);
     }
 
     #[test]
     fn test_fsk_different_frequencies() {
-        let signal0 = fsk_modulate(&[0], 200, 2.0, 8.0);
-        let signal1 = fsk_modulate(&[1], 200, 2.0, 8.0);
+        let signal0 = fsk_modulate(&[0], 200, 2.0, 8.0).unwrap();
+        let signal1 = fsk_modulate(&[1], 200, 2.0, 8.0).unwrap();
         // The two signals should be different
         let diff: f64 = signal0.iter().zip(signal1.iter()).map(|(a, b)| (a - b) * (a - b)).sum();
         assert!(diff > 1.0, "FSK signals should differ for different bits");
@@ -81,16 +96,16 @@ mod tests {
     #[test]
     fn test_fsk_all_zeros() {
         let bits = [0, 0, 0, 0];
-        let signal = fsk_modulate(&bits, 100, 2.0, 6.0);
-        let demod = fsk_demodulate(&signal, 100, 2.0, 6.0);
+        let signal = fsk_modulate(&bits, 100, 2.0, 6.0).unwrap();
+        let demod = fsk_demodulate(&signal, 100, 2.0, 6.0).unwrap();
         assert_eq!(demod, bits);
     }
 
     #[test]
     fn test_fsk_all_ones() {
         let bits = [1, 1, 1, 1];
-        let signal = fsk_modulate(&bits, 100, 2.0, 6.0);
-        let demod = fsk_demodulate(&signal, 100, 2.0, 6.0);
+        let signal = fsk_modulate(&bits, 100, 2.0, 6.0).unwrap();
+        let demod = fsk_demodulate(&signal, 100, 2.0, 6.0).unwrap();
         assert_eq!(demod, bits);
     }
 }
